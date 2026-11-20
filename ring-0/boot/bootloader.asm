@@ -1,0 +1,65 @@
+bits 16
+org 0x7c00
+
+start:
+; set registers.
+    cli
+    xor ax, ax
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    mov sp, 0x7c00
+    sti
+
+; boot_drive ID preserve.
+    mov [boot_drive], dl
+
+; enabling a20_address line.
+    
+    mov ax, 0x2401
+    INT 0x15
+
+    jc a20_failed
+    jmp a20_enabled
+
+a20_failed:
+    cli 
+    hlt
+
+a20_enabled:
+    xor ax, ax
+    mov es, ax
+    xor ebx, ebx
+    mov di, 0x0500
+
+; getting memory-regions to alloate free memory:
+
+.loop:
+    mov eax, 0x0000E820
+    mov ecx, 24
+    mov edx, 0x534D4150     ; "SMAP" signature.
+    int 0x15
+
+    jc .error    ; CF = 1
+    cmp eax, 0x534D4150
+    jne .error  
+
+    add di, 24
+    test ebx, ebx
+    jnz .loop    ; EBX = 0 normal ending.
+
+    jmp .loop_done
+
+.error:
+    cli
+    hlt
+
+.loop_done:
+    mov [mem_region_count], bp
+
+
+boot_drive db 0
+mem_entry_count dw 0
+
+times 510-($-$$) db 0
+dw 0xAA55
