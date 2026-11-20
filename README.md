@@ -43,7 +43,8 @@ a20_enabled:
 .loop:
     mov eax, 0x0000E820
     mov ecx, 24
-    mov edx, 0x534D4150    
+    mov edx, 0x534D4150  
+    inc bp  
     int 0x15
 
     jc .error    ; CF = 1
@@ -71,10 +72,18 @@ a20_enabled:
 
     int 0x13
     jc  hang
+    
+    jmp not_hang
+
+hang:
+    cli
+    hlt
+
+not_hang:
 
 
 boot_drive db 0
-mem_entry_count dw 0
+mem_region_count dw 0
 
 times 510-($-$$) db 0
 dw 0xAA55
