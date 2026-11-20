@@ -1,7 +1,7 @@
 # my-custom-os
 this is my own custom-os, i built it so i can understand how os works internally.
 
-bootloader:
+`bootloader:`
 
 ```
 bits 16
@@ -64,23 +64,29 @@ a20_enabled:
 .loop_done:
     mov [mem_region_count], bp
 
-; checking LBA support extension:
-
-    mov ah, 0x41
-    mov bx, 0x55AA
+; CHS read: read 1 sector (sector 2, cylinder 0, head 0) to 0x0000:0x7E00
+    mov ah, 0x02
+    mov al, 1          ; 1 sector
+    mov ch, 0          ; cylinder 0
+    mov cl, 2          ; sector 2 (sector 1 is bootloader at 0x7C00)
+    mov dh, 0          ; head 0
     mov dl, [boot_drive]
 
-    int 0x13
-    jc  hang
-    
-    jmp not_hang
+    xor bx, bx
+    mov es, bx
+    mov bx, 0x7E00     ; target buffer offset
 
+    int 0x13
+    jc hang            ; CF = 1 means read error
+    cmp al, 1          ; verify 1 sector actually read
+    jne hang
+
+    jmp not_hang
 hang:
     cli
     hlt
-
+    
 not_hang:
-
 
 boot_drive db 0
 mem_region_count dw 0
