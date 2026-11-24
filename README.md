@@ -1,3 +1,6 @@
+avj
+
+
 # my-custom-os
 this is my own custom-os, i built it so i can understand how os works internally.
 
@@ -95,4 +98,3 @@ times 510-($-$$) db 0
 dw 0xAA55
 ```
 
-avj
