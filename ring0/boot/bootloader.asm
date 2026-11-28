@@ -85,15 +85,45 @@ not_hang:
 ; inform BIOS of target processor mode:
 
     mov ax, 0xEC00
-    mov bl, 0x01
-    int 0x15
+;    mov bl, 0x01
+;    int 0x15
 
-; 1. disable maskable interrupts (INTR) & Non-Maskable Interrupts (NMI).
+; disable maskable interrupts (INTR) & Non-Maskable Interrupts (NMI).
     cli
     in al, 0x70
     mov al, 0x80 ; NMI disabled bit 7 = 1
     out 0x70, al
     in al, 0x71
+
+; gdt.
+
+gdt_start:
+    ; index 0 null discriptor.  dd = 4 bytes.
+    dd 0x00000000
+    dd 0x00000000
+
+    ; code segment discriptor:      entry = discriptor, both are same.
+    dw 0xFFFF       ; limit 0-15 = 16 bits covered.
+    dw 0x0000       ; base  0-15 = 16 bits covered.
+    db 0x00         ; base  16-23 = 8 bits covered.
+    db 10011011b    ; access bytes in binary. 0x9B.
+    db 11001111b    ; flags = 4 bits + limit 16-19.
+    db 0x00         ; base bits 24-31.
+
+    ; data segment discriptor:
+    dw 0xFFFF       ; limit 0-15 = 16 bits covered.
+    dw 0x0000       ; base  0-15 = 16 bits covered.
+    db 0x00         ; base  16-23 = 8 bits covered.
+    db 10010011b    ; access bytes in binary.
+    db 11001111b    ; flags = 4 bits + limit 16-19.
+    db 0x00         ; base bits 24-31.
+
+gdt_end:
+
+gdt_descriptor:
+    gdt_end - gdt_start - 1
+    dd gdt_start
+
 
 boot_drive db 0
 mem_region_count dw 0
