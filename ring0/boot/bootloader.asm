@@ -140,6 +140,7 @@ gdt_descriptor:
     dd gdt_start
 
 [BITS 32]
+
 reload_cs:
     mov ax, 0x10        ; data segment selector. entry = 2: 2 x 8 = 16 = 0x10
     mov ds, ax
@@ -151,25 +152,22 @@ reload_cs:
     mov ebp, 0x9C000
     mov esp, ebp
 
-; --- 1. VGA se cursor ki current position parho (cell number) ---
     mov dx, 0x3D4
-    mov al, 0x0E        ; register 0x0E = cursor position high byte
+    mov al, 0x0E     
     out dx, al
-    inc dx              ; dx = 0x3D5 (data port)
+    inc dx             
     in al, dx
     mov bh, al
-    dec dx              ; dx = 0x3D4
-    mov al, 0x0F        ; register 0x0F = cursor position low byte
+    dec dx          
+    mov al, 0x0F      
     out dx, al
     inc dx
     in al, dx
     mov bl, al
-    movzx ebx, bx       ; EBX = cursor cell number (0 = top-left)
+    movzx ebx, bx      
 
-; --- 2. cell number se video memory ka address nikalo ---
-    lea edi, [0xB8000 + ebx*2]   ; har cell 2 bytes (char + color)
+    lea edi, [0xB8000 + ebx*2]  
 
-; --- 3. string print karo ---
     cld
     mov esi, msg
     mov ah, 0x0A        ; green on black
@@ -182,7 +180,6 @@ reload_cs:
     inc ebx             ; cursor ek cell aage
     jmp .print
 
-; --- 4. cursor ko string ke baad wali jagah par le jao ---
 .print_done:
     mov dx, 0x3D4
     mov al, 0x0F
