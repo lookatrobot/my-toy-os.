@@ -14,6 +14,10 @@ start:
 ; boot_drive ID preserve.
     mov [boot_drive], dl
 
+; clear screen.
+    mov ax, 0x0003
+    int 0x10
+
 ; enabling a20_address line.
     
     mov ax, 0x2401
@@ -144,17 +148,60 @@ reload_cs:
     mov gs, ax
     mov ss, ax    
 
-    mov ebp, 0x90000
+    mov ebp, 0x9C000
     mov esp, ebp
 
-; testing if its working or not? VGA is 32 bits address.
+; --- 1. VGA se cursor ki current position parho (cell number) ---
+    mov dx, 0x3D4
+    mov al, 0x0E        ; register 0x0E = cursor position high byte
+    out dx, al
+    inc dx              ; dx = 0x3D5 (data port)
+    in al, dx
+    mov bh, al
+    dec dx              ; dx = 0x3D4
+    mov al, 0x0F        ; register 0x0F = cursor position low byte
+    out dx, al
+    inc dx
+    in al, dx
+    mov bl, al
+    movzx ebx, bx       ; EBX = cursor cell number (0 = top-left)
 
-    mov byte [0xB8000], 'X'   ; char A
-    mov byte [0xB8001], 0x0A  ; green color.
+; --- 2. cell number se video memory ka address nikalo ---
+    lea edi, [0xB8000 + ebx*2]   ; har cell 2 bytes (char + color)
+
+; --- 3. string print karo ---
+    cld
+    mov esi, msg
+    mov ah, 0x0A        ; green on black
+.print:
+    lodsb               ; AL = [ESI], ESI++
+    test al, al
+    jz .print_done
+    mov [edi], ax       ; AL = char, AH = color
+    add edi, 2
+    inc ebx             ; cursor ek cell aage
+    jmp .print
+
+; --- 4. cursor ko string ke baad wali jagah par le jao ---
+.print_done:
+    mov dx, 0x3D4
+    mov al, 0x0F
+    out dx, al
+    inc dx
+    mov al, bl
+    out dx, al
+    dec dx
+    mov al, 0x0E
+    out dx, al
+    inc dx
+    mov al, bh
+    out dx, al
 
 .halt:
     hlt
     jmp .halt
+
+msg db "bootloader works good :D", 0
 
 boot_drive db 0
 mem_region_count dw 0
