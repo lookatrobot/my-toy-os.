@@ -58,7 +58,7 @@ a20_enabled:
 .loop_done:
     mov [mem_region_count], bp
 
-; CHS read: read 1 sector (sector 2, cylinder 0, head 0) to 0x0000:0x7E00
+; CHS read: read 1 sector.
     mov ah, 0x02
     mov al, 1          ; 1 sector
     mov ch, 0          ; cylinder 0
@@ -82,6 +82,18 @@ hang:
     
 not_hang:
 
+; inform BIOS of target processor mode:
+
+    mov ax, 0xEC00
+    mov bl, 0x01
+    int 0x15
+
+; 1. disable maskable interrupts (INTR) & Non-Maskable Interrupts (NMI).
+    cli
+    in al, 0x70
+    mov al, 0x80 ; NMI disabled bit 7 = 1
+    out 0x70, al
+    in al, 0x71
 
 boot_drive db 0
 mem_region_count dw 0
