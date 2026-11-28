@@ -29,6 +29,7 @@ a20_failed:
 a20_enabled:
     xor ax, ax
     mov es, ax
+    xor bp, bp
     xor ebx, ebx
     mov di, 0x0500
 
@@ -95,7 +96,17 @@ not_hang:
     out 0x70, al
     in al, 0x71
 
-; gdt.
+; switched to protected-mode:
+
+load_pm:
+    lgdt [gdt_descriptor]
+    mov eax, cr0        ; PE bit 1.
+    or al, 1
+    mov cr0, eax
+
+    jmp 0x08:reload_cs
+
+; gdt implementation:
 
 gdt_start:
     ; index 0 null discriptor.  dd = 4 bytes.
@@ -121,9 +132,29 @@ gdt_start:
 gdt_end:
 
 gdt_descriptor:
-    gdt_end - gdt_start - 1
+    dw gdt_end - gdt_start - 1
     dd gdt_start
 
+[BITS 32]
+reload_cs:
+    mov ax, 0x10        ; data segment selector. entry = 2: 2 x 8 = 16 = 0x10
+    mov ds, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
+    mov ss, ax    
+
+    mov ebp, 0x90000
+    mov esp, ebp
+
+; testing if its working or not? VGA is 32 bits address.
+
+    mov byte [0xB8000], 'X'   ; char A
+    mov byte [0xB8001], 0x0A  ; green color.
+
+.halt:
+    hlt
+    jmp .halt
 
 boot_drive db 0
 mem_region_count dw 0
