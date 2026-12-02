@@ -1,8 +1,11 @@
-bits 16
+[BITS 16]
 org 0x7c00
 
-start:
-; set registers.
+KERNEL_OFFSET equ 0x1000
+CODE_SEG equ 0x08
+DATA_SEG equ 0x10
+
+boot_start:
     cli
     xor ax, ax
     mov ds, ax
@@ -10,198 +13,186 @@ start:
     mov ss, ax
     mov sp, 0x7c00
     sti
+    mov [BOOT_DRIVE], dl
+    mov si, MSG_REAL_MODE
+    call print_string
+    call load_kernel
+    call a20_check
 
-; boot_drive ID preserve.
-    mov [boot_drive], dl
+    call switch_to_pm
+    jmp $
 
-; clear screen.
-    mov ax, 0x0003
-    int 0x10
-
-; enabling a20_address line.
-    
-    mov ax, 0x2401
-    INT 0x15
-
-    jc a20_failed
-    jmp a20_enabled
-
-a20_failed:
-    cli 
-    hlt
-
-a20_enabled:
-    xor ax, ax
+a20_check:
+    mov si, MSG_A20_CHECK_LOAD
+    call print_string
+    pushf                         
+    push ds                       
+    push es                     
+    push di
+    push si
+    cli                            
+    xor ax, ax                 
     mov es, ax
-    xor bp, bp
-    xor ebx, ebx
     mov di, 0x0500
-
-; getting memory-regions to alloate free memory:
-
-.loop:
-    mov eax, 0x0000E820
-    mov ecx, 24
-    mov edx, 0x534D4150  
-    inc bp  
-    int 0x15
-
-    jc .error    ; CF = 1
-    cmp eax, 0x534D4150
-    jne .error  
-
-    add di, 24
-    test ebx, ebx
-    jnz .loop    ; EBX = 0 normal ending.
-
-    jmp .loop_done
-
-.error:
-    cli
-    hlt
-
-.loop_done:
-    mov [mem_region_count], bp
-
-; CHS read: read 1 sector.
-    mov ah, 0x02
-    mov al, 1          ; 1 sector
-    mov ch, 0          ; cylinder 0
-    mov cl, 2          ; sector 2 (sector 1 is bootloader at 0x7C00)
-    mov dh, 0          ; head 0
-    mov dl, [boot_drive]
-
-    xor bx, bx
-    mov es, bx
-    mov bx, 0x7E00     ; target buffer offset
-
-    int 0x13
-    jc hang            ; CF = 1 means read error
-    cmp al, 1          ; verify 1 sector actually read
-    jne hang
-
-    jmp not_hang
-hang:
-    cli
-    hlt
+    mov ax, 0xffff      
+    mov ds, ax
+    mov si, 0x0510
+    mov al, byte [es:di]     
+    push ax                      
+    mov al, byte [ds:si]      
+    push ax 
+    mov byte [es:di], 0x00    
+    mov byte [ds:si], 0xFF  
+    cmp byte [es:di], 0xFF
+    pop ax
+    mov byte [ds:si], al     
+    pop ax
+    mov byte [es:di], al 
     
-not_hang:
+    je a20_check_exit ; ZF=1 then jmp to the label.
+    pop si               
+    pop di
+    pop es
+    pop ds
+    popf 
+    mov si, MSG_A20_ENB
+    call print_string   
+    ret 
 
-; inform BIOS of target processor mode:
+a20_check_exit:
+    pop si               
+    pop di
+    pop es
+    pop ds
+    popf 
+    mov si, MSG_A20_DIS 
+    call print_string
 
-    mov ax, 0xEC00
-;    mov bl, 0x01
-;    int 0x15
+    mov ax, 0x2401  
+    int 0x15     
+    mov si, MSG_A20_ENB
+    call print_string  
+    ret
 
-; disable maskable interrupts (INTR) & Non-Maskable Interrupts (NMI).
+load_kernel:
+
+    mov bx, KERNEL_OFFSET
+    mov dh, 17
+    mov dl, [BOOT_DRIVE]
+    call disk_load
+    mov si, KERNEL_IS_LOADED
+    call print_string
+    ret
+
+switch_to_pm:
+    mov si, MSG_SWITCH_PM
+    call print_string
     cli
-    in al, 0x70
-    mov al, 0x80 ; NMI disabled bit 7 = 1
-    out 0x70, al
-    in al, 0x71
-
-; switched to protected-mode:
-
-load_pm:
     lgdt [gdt_descriptor]
-    mov eax, cr0        ; PE bit 1.
-    or al, 1
+    mov eax, cr0
+    or al, 0x1
     mov cr0, eax
+    jmp CODE_SEG:loaded_pm
 
-    jmp 0x08:reload_cs
+[BITS 32]
+loaded_pm:
+    mov ax, DATA_SEG
+    mov ds, ax
+    mov ss, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
+    mov ebp, 0x90000
+    mov esp, ebp    
+    ;call KERNEL_OFFSET
+    jmp $
 
-; gdt implementation:
-
+[BITS 16]
 gdt_start:
-    ; index 0 null discriptor.  dd = 4 bytes.
-    dd 0x00000000
-    dd 0x00000000
-
-    ; code segment discriptor:      entry = discriptor, both are same.
-    dw 0xFFFF       ; limit 0-15 = 16 bits covered.
-    dw 0x0000       ; base  0-15 = 16 bits covered.
-    db 0x00         ; base  16-23 = 8 bits covered.
-    db 10011011b    ; access bytes in binary. 0x9B.
-    db 11001111b    ; flags = 4 bits + limit 16-19.
-    db 0x00         ; base bits 24-31.
-
-    ; data segment discriptor:
-    dw 0xFFFF       ; limit 0-15 = 16 bits covered.
-    dw 0x0000       ; base  0-15 = 16 bits covered.
-    db 0x00         ; base  16-23 = 8 bits covered.
-    db 10010011b    ; access bytes in binary.
-    db 11001111b    ; flags = 4 bits + limit 16-19.
-    db 0x00         ; base bits 24-31.
-
+    dq 0x0
+gdt_code:
+    dw 0xFFFF
+    dw 0x0
+    db 0x0
+    db 10011010b
+    db 11001111b
+    db 0x0
+gdt_data:
+    dw 0xFFFF
+    dw 0x0
+    db 0x0
+    db 10010010b
+    db 11001111b
+    db 0x0
 gdt_end:
 
 gdt_descriptor:
     dw gdt_end - gdt_start - 1
     dd gdt_start
 
-[BITS 32]
+CODE_SEG equ gdt_code - gdt_start
+DATA_SEG equ gdt_data - gdt_start
 
-reload_cs:
-    mov ax, 0x10        ; data segment selector. entry = 2: 2 x 8 = 16 = 0x10
-    mov ds, ax
-    mov es, ax
-    mov fs, ax
-    mov gs, ax
-    mov ss, ax    
+disk_load:
+    pusha
+    push dx
+    mov ah, 0x02
+    mov al, dh
+    mov cl, 2
+    mov ch, 0
+    mov dh, 0
+    int 0x13
 
-    mov ebp, 0x9C000
-    mov esp, ebp
+    jc disk_error
+    pop dx
+    cmp al, dh
+    jne sectors_error
+    popa
+    ret
 
-    mov dx, 0x3D4
-    mov al, 0x0E     
-    out dx, al
-    inc dx             
-    in al, dx
-    mov bh, al
-    dec dx          
-    mov al, 0x0F      
-    out dx, al
-    inc dx
-    in al, dx
-    mov bl, al
-    movzx ebx, bx      
+disk_error:
+    mov si, DISK_ERROR 
+    call print_string
+    jmp disk_loop
 
-    lea edi, [0xB8000 + ebx*2]  
+sectors_error:
+    mov si, SECTORS_ERROR
+    call print_string
 
-    cld
-    mov esi, msg
-    mov ah, 0x0A        ; green on black
-.print:
-    lodsb               ; AL = [ESI], ESI++
-    test al, al
-    jz .print_done
-    mov [edi], ax       ; AL = char, AH = color
-    add edi, 2
-    inc ebx             ; cursor ek cell aage
-    jmp .print
+disk_loop:
+    jmp $
 
-.print_done:
-    mov dx, 0x3D4
-    mov al, 0x0F
-    out dx, al
-    inc dx
-    mov al, bl
-    out dx, al
-    dec dx
-    mov al, 0x0E
-    out dx, al
-    inc dx
-    mov al, bh
-    out dx, al
+print_string:
+    pusha
+    mov ah, 0x0E
+    mov bl, 0x0E            
+    mov bh, 0             
+.loop:
+    lodsb
+    cmp al, 0
+    je .done
+    int 0x10
+    jmp .loop
+.done:
+    popa
+    ret
+
+
+MSG_REAL_MODE      db "started in 16-bit real mode.", 13, 10, 0
+KERNEL_IS_LOADED   db "kernel is loaded.", 13, 10, 0
+MSG_SWITCH_PM      db "im in pm now.", 13, 10, 0
+DISK_ERROR         db "disk read error.", 13, 10, 0
+SECTORS_ERROR      db "incorrect number of sectors read.", 13, 10, 0
+MSG_A20_CHECK_LOAD db "a20 line check loaded.", 13, 10, 0
+MSG_A20_DIS        db "a20 line is disabled.", 13, 10, 0
+MSG_A20_ENB        db "a20 line is enabled.", 13, 10, 0
 
 .halt:
     hlt
     jmp .halt
 
-msg db "bootloader works good :D", 0
-
-boot_drive db 0
-mem_region_count dw 0
+BOOT_DRIVE db 0
 
 times 510-($-$$) db 0
 dw 0xAA55
+
